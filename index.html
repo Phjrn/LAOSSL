@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jelajah Laos: Tangga & Ular Pintar</title>
+    <style>
+        :root { 
+            --p1-color: #ff4444; 
+            --p2-color: #4444ff; 
+            --bg-color: #f0f2f5;
+        }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            display: flex; flex-direction: column; align-items: center; 
+            background: var(--bg-color); margin: 0; padding: 20px; 
+        }
+        
+        .game-container { position: relative; }
+
+        #board { 
+            display: grid; 
+            grid-template-columns: repeat(10, 55px); 
+            grid-template-rows: repeat(10, 55px); 
+            border: 8px solid #2c3e50; 
+            background: white; 
+            border-radius: 4px;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* Canvas untuk menggambar ular dan tangga */
+        #gameCanvas {
+            position: absolute;
+            top: 0; left: 0;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        .square { 
+            width: 55px; height: 55px; border: 1px solid #eee; 
+            display: flex; justify-content: center; align-items: center; 
+            position: relative; font-size: 0.7rem; font-weight: bold; color: #999;
+        }
+
+        .token {
+            width: 22px; height: 22px; border-radius: 50%;
+            position: absolute; transition: all 0.6s ease-in-out;
+            z-index: 10; border: 2px solid white; box-shadow: 0 2px 5px rgba(0,0,0,0.4);
+        }
+        #p1 { background: var(--p1-color); margin-left: -12px; }
+        #p2 { background: var(--p2-color); margin-left: 12px; }
+        
+        .controls { 
+            margin-top: 20px; text-align: center; background: white; 
+            padding: 20px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            width: 350px;
+        }
+
+        #dice {
+            width: 60px; height: 60px; background: white; border: 3px solid #333;
+            border-radius: 10px; display: flex; justify-content: center; align-items: center;
+            font-size: 2.2rem; margin: 10px auto;
+        }
+
+        button#roll-btn { 
+            padding: 10px 25px; font-size: 1rem; font-weight: bold; cursor: pointer; 
+            background: #2c3e50; color: white; border: none; border-radius: 20px;
+        }
+
+        /* Modal Kuis */
+        #overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8); display: none; z-index: 100;
+        }
+        #quiz-modal {
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: white; padding: 25px; border-radius: 12px;
+            width: 80%; max-width: 350px; z-index: 101; display: none; text-align: center;
+        }
+        .option-btn {
+            display: block; width: 100%; margin: 8px 0; padding: 12px;
+            background: #f8f9fa; border: 2px solid #2c3e50; border-radius: 8px;
+            cursor: pointer; font-size: 1rem; font-weight: bold;
+            color: #000000; /* Jawaban warna hitam */
+        }
+    </style>
+</head>
+<body>
+
+    <h2 style="color: #2c3e50; margin-bottom: 10px;">🇱🇦 Jelajah Laos: Ular Tangga Pintar</h2>
+    
+    <div class="game-container">
+        <div id="board">
+            <div id="p1" class="token"></div>
+            <div id="p2" class="token"></div>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <div class="controls">
+        <div id="turn-display" style="font-weight: bold; font-size: 1.1rem;">Giliran: Pemain 1</div>
+        <div id="dice">🎲</div>
+        <button id="roll-btn" onclick="startRoll()">Kocok Dadu</button>
+        <p id="message" style="height: 20px; font-size: 0.9rem; color: #555;"></p>
+    </div>
+
+    <div id="overlay"></div>
+    <div id="quiz-modal">
+        <h3 id="quiz-type">Kuis</h3>
+        <p id="question-text"></p>
+        <div id="options-container"></div>
+    </div>
+
+<script>
+    // Konfigurasi Ular dan Tangga (Disesuaikan agar lebih lurus/tidak terlalu miring)
+    const snakes = { 32: 12, 56: 36, 62: 42, 88: 68, 97: 78 };
+    const ladders = { 4: 24, 7: 27, 21: 41, 45: 65, 73: 93 };
+
+    const quizData = [
+        { q: "Apa Flora nasional negara Laos?", options: ["Mawar", "Bunga Kamboja", "Tulip", "Melati"], a: 1 },
+        { q: "Apa nama bahasa nasional Laos?", options: ["Thai", "Khmer", "Lao", "Vietnam"], a: 2 },
+        { q: "Sistem pemerintahan Laos adalah...", options: ["Kerajaan", "Republik Komunis", "Federasi"], a: 1 },
+        { q: "Makanan khas Larb terbuat dari...", options: ["Sayur", "Daging Cincang", "Buah"], a: 1 },
+        { q: "Laos dijuluki 'Land-locked' karena...", options: ["Banyak Gunung", "Tidak punya laut", "Sangat Panas"], a: 1 }
+    ];
+
+    let players = [{ pos: 1, id: 'p1' }, { pos: 1, id: 'p2' }];
+    let turn = 0;
+
+    function createBoard() {
+        const boardElem = document.getElementById('board');
+        for (let row = 9; row >= 0; row--) {
+            let isEven = row % 2 === 0;
+            for (let col = 0; col < 10; col++) {
+                let actualCol = isEven ? col : 9 - col;
+                const num = row * 10 + actualCol + 1;
+                const div = document.createElement('div');
+                div.id = `sq-${num}`;
+                div.className = 'square';
+                div.innerText = num;
+                boardElem.appendChild(div);
+            }
+        }
+    }
+
+    // Fungsi menggambar garis ular dan tangga
+    function drawConnections() {
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const board = document.getElementById('board');
+        canvas.width = board.offsetWidth;
+        canvas.height = board.offsetHeight;
+
+        function getCenter(id) {
+            const el = document.getElementById(`sq-${id}`);
+            return {
+                x: el.offsetLeft + el.offsetWidth / 2,
+                y: el.offsetTop + el.offsetHeight / 2
+            };
+        }
+
+        // Gambar Tangga (Hijau)
+        ctx.lineWidth = 6;
+        for (let start in ladders) {
+            const from = getCenter(start);
+            const to = getCenter(ladders[start]);
+            ctx.strokeStyle = 'rgba(39, 174, 96, 0.7)';
+            ctx.beginPath();
+            ctx.moveTo(from.x, from.y);
+            ctx.lineTo(to.x, to.y);
+            ctx.stroke();
+            // Simbol tangga kecil
+            ctx.fillStyle = "#27ae60";
+            ctx.fillText("🪜", from.x - 5, from.y + 5);
+        }
+
+        // Gambar Ular (Merah)
+        ctx.lineWidth = 4;
+        for (let start in snakes) {
+            const from = getCenter(start);
+            const to = getCenter(snakes[start]);
+            ctx.strokeStyle = 'rgba(214, 48, 49, 0.7)';
+            ctx.beginPath();
+            ctx.moveTo(from.x, from.y);
+            ctx.quadraticCurveTo(from.x + 20, (from.y + to.y) / 2, to.x, to.y);
+            ctx.stroke();
+            ctx.fillStyle = "#d63031";
+            ctx.fillText("🐍", from.x - 5, from.y + 5);
+        }
+    }
+
+    function startRoll() {
+        const btn = document.getElementById('roll-btn');
+        btn.disabled = true;
+        let count = 0;
+        let rollInterval = setInterval(() => {
+            let rand = Math.floor(Math.random() * 6) + 1;
+            document.getElementById('dice').innerText = ['⚀','⚁','⚂','⚃','⚄','⚅'][rand-1];
+            count++;
+            if (count > 10) {
+                clearInterval(rollInterval);
+                const finalRoll = Math.floor(Math.random() * 6) + 1;
+                document.getElementById('dice').innerText = ['⚀','⚁','⚂','⚃','⚄','⚅'][finalRoll-1];
+                movePlayer(finalRoll);
+            }
+        }, 80);
+    }
+
+    function movePlayer(roll) {
+        const p = players[turn];
+        if (p.pos + roll <= 100) {
+            p.pos += roll;
+            updateDisplay();
+            setTimeout(() => checkTile(p), 600);
+        } else {
+            nextTurn();
+        }
+    }
+
+    function checkTile(player) {
+        const snakeDest = snakes[player.pos];
+        const ladderDest = ladders[player.pos];
+
+        if (snakeDest || ladderDest) {
+            const isSnake = !!snakeDest;
+            const target = isSnake ? snakeDest : ladderDest;
+            showQuiz(isSnake, target, player);
+        } else if (player.pos === 100) {
+            alert(`Pemain ${turn + 1} Menang!`);
+            location.reload();
+        } else {
+            nextTurn();
+        }
+    }
+
+    function showQuiz(isSnake, target, player) {
+        const modal = document.getElementById('quiz-modal');
+        const overlay = document.getElementById('overlay');
+        const quiz = quizData[Math.floor(Math.random() * quizData.length)];
+        
+        document.getElementById('quiz-type').innerText = isSnake ? "🐍 AWAS ULAR!" : "🪜 TANGGA PINTAR!";
+        document.getElementById('question-text').innerText = quiz.q;
+        
+        const container = document.getElementById('options-container');
+        container.innerHTML = '';
+        
+        quiz.options.forEach((opt, idx) => {
+            const btn = document.createElement('button');
+            btn.className = 'option-btn';
+            btn.innerText = opt;
+            btn.onclick = () => {
+                modal.style.display = 'none';
+                overlay.style.display = 'none';
+                if (idx === quiz.a) {
+                    if (!isSnake) player.pos = target; 
+                    document.getElementById('message').innerText = "Benar! Posisi aman.";
+                } else {
+                    if (isSnake) player.pos = target;
+                    document.getElementById('message').innerText = "Salah! Anda pindah.";
+                }
+                updateDisplay();
+                setTimeout(nextTurn, 1000);
+            };
+            container.appendChild(btn);
+        });
+
+        modal.style.display = 'block';
+        overlay.style.display = 'block';
+    }
+
+    function nextTurn() {
+        turn = (turn + 1) % 2;
+        const turnDisp = document.getElementById('turn-display');
+        turnDisp.innerText = `Giliran: Pemain ${turn + 1}`;
+        turnDisp.style.color = turn === 0 ? 'var(--p1-color)' : 'var(--p2-color)';
+        document.getElementById('roll-btn').disabled = false;
+    }
+
+    function updateDisplay() {
+        players.forEach(p => {
+            const sq = document.getElementById(`sq-${p.pos}`);
+            sq.appendChild(document.getElementById(p.id));
+        });
+    }
+
+    window.onload = () => {
+        createBoard();
+        updateDisplay();
+        drawConnections();
+    };
+</script>
+</body>
+</html>
